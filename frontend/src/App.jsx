@@ -7,7 +7,7 @@ import { Header } from './components/Header.jsx';
 import { LoginPage } from './components/LoginPage.jsx';
 import { SummaryPanel } from './components/SummaryPanel.jsx';
 import { Toast } from './components/Toast.jsx';
-import { useAuth } from './context/AuthContext.jsx';
+import { useAuth } from './hooks/useAuth.js';
 import { useExpenses } from './hooks/useExpenses.js';
 import { useTheme } from './hooks/useTheme.js';
 import { DEFAULT_CURRENCY_SYMBOL } from './utils/constants.js';
@@ -19,6 +19,41 @@ export default function App() {
   const { user, loading: authLoading, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
+  // Sync URL path with authentication state
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!user && window.location.pathname !== '/login') {
+      window.history.replaceState(null, '', '/login');
+    } else if (user && window.location.pathname === '/login') {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [authLoading, user]);
+
+  if (authLoading) {
+    return (
+      <div className="auth-loading" role="status" aria-live="polite">
+        Loading your workspace...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage theme={theme} onToggleTheme={toggleTheme} />;
+  }
+
+  return (
+    <ExpenseDashboard
+      key={user.id}
+      user={user}
+      logout={logout}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+    />
+  );
+}
+
+function ExpenseDashboard({ user, logout, theme, onToggleTheme }) {
   const [currencySymbol, setCurrencySymbol] = useState(() => {
     return localStorage.getItem(CURRENCY_STORAGE_KEY) || DEFAULT_CURRENCY_SYMBOL;
   });
@@ -173,8 +208,10 @@ export default function App() {
           await addExpense(payload);
           showToast('Expense added.', 'success');
         }
+        return true;
       } catch {
         // Error toast already shown by useExpenses onError
+        return false;
       }
     },
     [editingExpense, editExpense, addExpense, showToast]
@@ -271,25 +308,10 @@ export default function App() {
   const handleLogout = useCallback(async () => {
     try {
       await logout();
-      setEditingExpense(null);
-      setConfirmState(null);
-      handleResetFilters();
     } catch (err) {
       showToast(err.message || 'Failed to log out.', 'error');
     }
-  }, [logout, handleResetFilters, showToast]);
-
-  if (authLoading) {
-    return (
-      <div className="auth-loading" role="status" aria-live="polite">
-        Loading your workspace...
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <LoginPage theme={theme} onToggleTheme={toggleTheme} />;
-  }
+  }, [logout, showToast]);
 
   return (
     <div className="app-shell">
@@ -297,7 +319,7 @@ export default function App() {
         user={user}
         onLogout={handleLogout}
         theme={theme}
-        onToggleTheme={toggleTheme}
+        onToggleTheme={onToggleTheme}
         currencySymbol={currencySymbol}
         onCurrencyChange={handleCurrencyChange}
         onExportCsv={handleExportCsv}

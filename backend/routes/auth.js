@@ -94,13 +94,8 @@ router.post('/login', authLimiter, async (req, res, next) => {
 });
 
 router.post('/logout', (_req, res) => {
-  const isProd = process.env.NODE_ENV === 'production';
-  res.clearCookie(AUTH_COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: isProd ? 'none' : 'lax',
-    secure: isProd,
-    path: '/',
-  });
+  const { maxAge: _maxAge, ...clearOptions } = getCookieOptions();
+  res.clearCookie(AUTH_COOKIE_NAME, clearOptions);
   return res.json({ ok: true });
 });
 

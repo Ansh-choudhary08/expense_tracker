@@ -21,7 +21,7 @@ export function isValidDate(dateStr) {
 /**
  * Validates an expense payload and returns { valid, errors }.
  */
-export function validateExpenseInput({ title, amount, category, date }) {
+export function validateExpenseInput({ title, amount, category, date, note }) {
   const errors = {};
 
   if (typeof title !== 'string' || title.trim().length === 0) {
@@ -31,7 +31,7 @@ export function validateExpenseInput({ title, amount, category, date }) {
   }
 
   const parsedAmount = Number(amount);
-  if (amount === '' || amount === null || amount === undefined || Number.isNaN(parsedAmount)) {
+  if (amount === '' || amount === null || amount === undefined || !Number.isFinite(parsedAmount)) {
     errors.amount = 'Amount must be a valid number.';
   } else if (parsedAmount <= 0) {
     errors.amount = 'Amount must be greater than 0.';
@@ -43,6 +43,10 @@ export function validateExpenseInput({ title, amount, category, date }) {
 
   if (!isValidDate(date)) {
     errors.date = 'Please enter a valid date (YYYY-MM-DD).';
+  }
+
+  if (note !== undefined && typeof note === 'string' && note.trim().length > 500) {
+    errors.note = 'Note must be 500 characters or fewer.';
   }
 
   return {

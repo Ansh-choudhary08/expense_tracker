@@ -34,6 +34,7 @@ const expenseSchema = new mongoose.Schema(
       type: String,
       default: '',
       trim: true,
+      maxlength: 500,
     },
   },
   {

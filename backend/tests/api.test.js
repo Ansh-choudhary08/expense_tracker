@@ -129,4 +129,28 @@ describe('Auth and per-user Expense API', () => {
     expect(bulkRes.body.importedCount).toBe(1);
     expect(bulkRes.body.skippedCount).toBe(1);
   });
+
+  it('sets HttpOnly cookie on login and returns 401 when cookie is missing/cleared', async () => {
+    await request(app).post('/api/auth/register').send({
+      name: 'Carol',
+      email: 'carol@example.com',
+      password: 'password123',
+    });
+
+    const loginRes = await request(app).post('/api/auth/login').send({
+      email: 'carol@example.com',
+      password: 'password123',
+    });
+    expect(loginRes.status).toBe(200);
+    const setCookie = loginRes.headers['set-cookie']?.join(';') || '';
+    expect(setCookie).toContain('token=');
+    expect(setCookie).toContain('HttpOnly');
+
+    // Simulate cleared website data (request with no cookie)
+    const unauthMe = await request(app).get('/api/auth/me');
+    expect(unauthMe.status).toBe(401);
+
+    const unauthExpenses = await request(app).get('/api/expenses');
+    expect(unauthExpenses.status).toBe(401);
+  });
 });

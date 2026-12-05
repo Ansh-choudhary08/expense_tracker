@@ -24,6 +24,7 @@ router.post('/', async (req, res, next) => {
       amount: req.body?.amount,
       category: req.body?.category,
       date: req.body?.date,
+      note: req.body?.note,
     };
     const { valid, errors } = validateExpenseInput(payload);
     if (!valid) {
@@ -50,6 +51,9 @@ router.post('/bulk', async (req, res, next) => {
     const rows = Array.isArray(req.body?.expenses) ? req.body.expenses : null;
     if (!rows) {
       return res.status(400).json({ error: 'Request body must contain an expenses array.' });
+    }
+    if (rows.length > 500) {
+      return res.status(400).json({ error: 'Cannot import more than 500 expenses at once.' });
     }
 
     const docsToInsert = [];
@@ -107,6 +111,7 @@ router.put('/:id', async (req, res, next) => {
       amount: req.body?.amount !== undefined ? req.body.amount : existing.amount,
       category: req.body?.category !== undefined ? req.body.category : existing.category,
       date: req.body?.date !== undefined ? req.body.date : existing.date,
+      note: req.body?.note !== undefined ? req.body.note : existing.note,
     };
 
     const { valid, errors } = validateExpenseInput(merged);

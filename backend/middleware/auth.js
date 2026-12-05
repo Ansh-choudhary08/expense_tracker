@@ -3,7 +3,13 @@ import jwt from 'jsonwebtoken';
 export const AUTH_COOKIE_NAME = 'token';
 
 export function getJwtSecret() {
-  return process.env.JWT_SECRET || 'dev-only-fallback-secret-change-in-prod';
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable must be set in production.');
+  }
+  return 'dev-only-fallback-secret-change-in-prod';
 }
 
 export function requireAuth(req, res, next) {

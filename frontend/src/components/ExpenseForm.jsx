@@ -25,6 +25,7 @@ function createInitialForm(editingExpense) {
 export function ExpenseForm({ editingExpense, onSubmitExpense, onCancelEdit, currencySymbol }) {
   const [form, setForm] = useState(() => createInitialForm(editingExpense));
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
   const titleInputRef = useRef(null);
 
   useEffect(() => {
@@ -57,26 +58,33 @@ export function ExpenseForm({ editingExpense, onSubmitExpense, onCancelEdit, cur
     }
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting) return;
+
     const { valid, errors: nextErrors } = validateExpenseInput(form);
     if (!valid) {
       setErrors(nextErrors);
       return;
     }
 
-    onSubmitExpense({
-      title: form.title,
-      amount: Number(form.amount),
-      category: form.category,
-      date: form.date,
-      note: form.note,
-    });
+    setSubmitting(true);
+    try {
+      const saved = await onSubmitExpense({
+        title: form.title,
+        amount: Number(form.amount),
+        category: form.category,
+        date: form.date,
+        note: form.note,
+      });
 
-    if (!editingExpense) {
-      setForm(createInitialForm(null));
-      setErrors({});
-      titleInputRef.current?.focus();
+      if (saved !== false && !editingExpense) {
+        setForm(createInitialForm(null));
+        setErrors({});
+        titleInputRef.current?.focus();
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -196,11 +204,17 @@ export function ExpenseForm({ editingExpense, onSubmitExpense, onCancelEdit, cur
         </div>
 
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">
-            {isEditing ? 'Save Changes' : 'Add Expense'}
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting
+              ? isEditing
+                ? 'Saving...'
+                : 'Adding...'
+              : isEditing
+                ? 'Save Changes'
+                : 'Add Expense'}
           </button>
           {isEditing && (
-            <button type="button" className="btn btn-secondary" onClick={onCancelEdit}>
+            <button type="button" className="btn btn-secondary" onClick={onCancelEdit} disabled={submitting}>
               Cancel
             </button>
           )}
