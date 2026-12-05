@@ -4,18 +4,19 @@ import { ExpenseForm } from './components/ExpenseForm.jsx';
 import { ExpenseList } from './components/ExpenseList.jsx';
 import { FilterBar } from './components/FilterBar.jsx';
 import { Header } from './components/Header.jsx';
+import { LoginPage } from './components/LoginPage.jsx';
 import { SummaryPanel } from './components/SummaryPanel.jsx';
 import { Toast } from './components/Toast.jsx';
+import { useAuth } from './context/AuthContext.jsx';
 import { useExpenses } from './hooks/useExpenses.js';
 import { useTheme } from './hooks/useTheme.js';
 import { DEFAULT_CURRENCY_SYMBOL } from './utils/constants.js';
-import { downloadExpensesCsv, parseExpensesCsv } from './utils/csv.js';
+import { downloadExpensesCsv, parseRawCsvRows } from './utils/csv.js';
 
 const CURRENCY_STORAGE_KEY = 'expense_tracker_currency_v1';
 
 export default function App() {
-  const { expenses, addExpense, editExpense, removeExpense, importExpenses, clearExpenses } =
-    useExpenses();
+  const { user, loading: authLoading, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const [currencySymbol, setCurrencySymbol] = useState(() => {
@@ -38,6 +39,26 @@ export default function App() {
   const showToast = useCallback((message, type = 'info') => {
     setToast({ id: Date.now(), message, type });
   }, []);
+
+  const handleApiError = useCallback(
+    (message) => {
+      showToast(message, 'error');
+    },
+    [showToast]
+  );
+
+  const {
+    expenses,
+    loading: expensesLoading,
+    addExpense,
+    editExpense,
+    removeExpense,
+    importExpenses,
+    clearExpenses,
+  } = useExpenses({
+    enabled: Boolean(user),
+    onError: handleApiError,
+  });
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -142,14 +163,18 @@ export default function App() {
   }, []);
 
   const handleSubmitExpense = useCallback(
-    (payload) => {
-      if (editingExpense) {
-        editExpense(editingExpense.id, payload);
-        setEditingExpense(null);
-        showToast('Expense updated.', 'success');
-      } else {
-        addExpense(payload);
-        showToast('Expense added.', 'success');
+    async (payload) => {
+      try {
+        if (editingExpense) {
+          await editExpense(editingExpense.id, payload);
+          setEditingExpense(null);
+          showToast('Expense updated.', 'success');
+        } else {
+          await addExpense(payload);
+          showToast('Expense added.', 'success');
+        }
+      } catch {
+        // Error toast already shown by useExpenses onError
       }
     },
     [editingExpense, editExpense, addExpense, showToast]
@@ -178,24 +203,28 @@ export default function App() {
     });
   }, [expenses.length]);
 
-  const handleConfirmDialog = useCallback(() => {
+  const handleConfirmDialog = useCallback(async () => {
     if (!confirmState) return;
 
-    if (confirmState.type === 'delete' && confirmState.expense) {
-      const targetId = confirmState.expense.id;
-      removeExpense(targetId);
-      if (editingExpense?.id === targetId) {
+    try {
+      if (confirmState.type === 'delete' && confirmState.expense) {
+        const targetId = confirmState.expense.id;
+        await removeExpense(targetId);
+        if (editingExpense?.id === targetId) {
+          setEditingExpense(null);
+        }
+        showToast('Expense deleted.', 'success');
+      } else if (confirmState.type === 'clearAll') {
+        await clearExpenses();
         setEditingExpense(null);
+        handleResetFilters();
+        showToast('All expenses cleared.', 'info');
       }
-      showToast('Expense deleted.', 'success');
-    } else if (confirmState.type === 'clearAll') {
-      clearExpenses();
-      setEditingExpense(null);
-      handleResetFilters();
-      showToast('All expenses cleared.', 'info');
+    } catch {
+      // Error toast already shown by useExpenses onError
+    } finally {
+      setConfirmState(null);
     }
-
-    setConfirmState(null);
   }, [confirmState, removeExpense, editingExpense, clearExpenses, handleResetFilters, showToast]);
 
   const handleExportCsv = useCallback(() => {
@@ -207,24 +236,28 @@ export default function App() {
   const handleImportCsvFile = useCallback(
     (file) => {
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         const text = typeof reader.result === 'string' ? reader.result : '';
-        const { validExpenses, skippedCount } = parseExpensesCsv(text);
+        const rows = parseRawCsvRows(text);
 
-        if (validExpenses.length > 0) {
-          importExpenses(validExpenses);
-          const skippedMsg = skippedCount > 0 ? ` (${skippedCount} invalid skipped)` : '';
-          showToast(
-            `Imported ${validExpenses.length} ${validExpenses.length === 1 ? 'expense' : 'expenses'}${skippedMsg}.`,
-            'success'
-          );
-        } else {
-          showToast(
-            skippedCount > 0
-              ? `No valid rows found (${skippedCount} invalid skipped).`
-              : 'The selected CSV file is empty.',
-            'error'
-          );
+        if (rows.length === 0) {
+          showToast('The selected CSV file is empty.', 'error');
+          return;
+        }
+
+        try {
+          const { importedCount, skippedCount } = await importExpenses(rows);
+          if (importedCount > 0) {
+            const skippedMsg = skippedCount > 0 ? ` (${skippedCount} invalid skipped)` : '';
+            showToast(
+              `Imported ${importedCount} ${importedCount === 1 ? 'expense' : 'expenses'}${skippedMsg}.`,
+              'success'
+            );
+          } else {
+            showToast(`No valid rows found (${skippedCount} invalid skipped).`, 'error');
+          }
+        } catch {
+          // Error toast already shown by useExpenses onError
         }
       };
       reader.onerror = () => {
@@ -235,9 +268,34 @@ export default function App() {
     [importExpenses, showToast]
   );
 
+  const handleLogout = useCallback(async () => {
+    try {
+      await logout();
+      setEditingExpense(null);
+      setConfirmState(null);
+      handleResetFilters();
+    } catch (err) {
+      showToast(err.message || 'Failed to log out.', 'error');
+    }
+  }, [logout, handleResetFilters, showToast]);
+
+  if (authLoading) {
+    return (
+      <div className="auth-loading" role="status" aria-live="polite">
+        Loading your workspace...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage theme={theme} onToggleTheme={toggleTheme} />;
+  }
+
   return (
     <div className="app-shell">
       <Header
+        user={user}
+        onLogout={handleLogout}
         theme={theme}
         onToggleTheme={toggleTheme}
         currencySymbol={currencySymbol}
@@ -286,15 +344,21 @@ export default function App() {
             onResetFilters={handleResetFilters}
           />
 
-          <ExpenseList
-            expenses={filteredExpenses}
-            hasAnyExpenses={expenses.length > 0}
-            currencySymbol={currencySymbol}
-            editingId={editingExpense?.id ?? null}
-            onEdit={setEditingExpense}
-            onDelete={handleRequestDelete}
-            onResetFilters={handleResetFilters}
-          />
+          {expensesLoading ? (
+            <div className="card empty-state" role="status" aria-live="polite">
+              Loading expenses...
+            </div>
+          ) : (
+            <ExpenseList
+              expenses={filteredExpenses}
+              hasAnyExpenses={expenses.length > 0}
+              currencySymbol={currencySymbol}
+              editingId={editingExpense?.id ?? null}
+              onEdit={setEditingExpense}
+              onDelete={handleRequestDelete}
+              onResetFilters={handleResetFilters}
+            />
+          )}
         </section>
       </main>
 

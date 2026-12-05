@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { CURRENCY_OPTIONS } from '../utils/constants.js';
 
 export function Header({
+  user,
+  onLogout,
   theme,
   onToggleTheme,
   currencySymbol,
@@ -98,6 +100,17 @@ export function Header({
         >
           {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
         </button>
+
+        {user && (
+          <div className="user-pill">
+            <span className="user-name" title={user.email}>
+              {user.name}
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout}>
+              Logout
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );
